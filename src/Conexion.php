@@ -17,17 +17,21 @@ final class Conexion
         if (self::$pdo === null) {
             $c = require __DIR__ . '/../config.php';
 
-            // TODO 1.1 · Construye el DSN con los datos de $c:
-            //   mysql:host=...;port=...;dbname=...;charset=...
-            $dsn = '';
+            // Construye el DSN con los datos de $c:
+            $dsn = sprintf(
+                'mysql:host=%s;port=%s;dbname=%s;charset=%s',
+                $c['host'],
+                $c['puerto'],
+                $c['bd'],
+                $c['charset']
+            );
 
-            // TODO 1.2 · Crea el objeto PDO con $dsn, usuario y clave, y estas opciones:
-            //   - los errores lanzan excepciones        (PDO::ATTR_ERRMODE)
-            //   - las filas llegan como array asociativo (PDO::ATTR_DEFAULT_FETCH_MODE)
-            //   - sentencias preparadas reales           (PDO::ATTR_EMULATE_PREPARES => false)
-            // self::$pdo = new PDO(...);
-
-            throw new Pendiente('Paso 1: completa Conexion::obtener() en src/Conexion.php');
+            // Crea el objeto PDO con las opciones recomendadas
+            self::$pdo = new PDO($dsn, $c['usuario'], $c['clave'], [
+                PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                PDO::ATTR_EMULATE_PREPARES   => false,
+            ]);
         }
         return self::$pdo;
     }
