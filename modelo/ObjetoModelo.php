@@ -30,15 +30,25 @@ final class ObjetoModelo
         $sql = 'SELECT id, nombre, tipo, rareza, precio, stock FROM objetos WHERE 1 = 1';
         $parametros = [];
 
-        // TODO 2.1 · Si llega $tipo y está en self::TIPOS, añade " AND tipo = :tipo"
-        //            y guarda el valor en $parametros[':tipo'].
-        // TODO 2.2 · Lo mismo con $precioMax  →  " AND precio <= :precio_max"
-        // TODO 2.3 · Si $soloStock es true      →  " AND stock > 0"   (no lleva parámetro)
-        // TODO 2.4 · Añade el ORDER BY eligiendo de self::ORDENES (lista blanca).
-        //            ¿Por qué aquí no se puede usar un parámetro?
+        if ($tipo !== null && in_array($tipo, self::TIPOS, true)) {
+            $sql .= ' AND tipo = :tipo';
+            $parametros[':tipo'] = $tipo;
+        }
+        if ($precioMax !== null) {
+            $sql .= ' AND precio <= :precio_max';
+            $parametros[':precio_max'] = $precioMax;
+        }
+        if ($soloStock) {
+            $sql .= ' AND stock > 0';
+        }
 
-        // TODO 2.5 · prepare() + execute($parametros) + fetchAll()
-        throw new Pendiente('Paso 2: completa ObjetoModelo::listar()');
+        // Los marcadores solo pueden representar valores, nunca identificadores ni palabras clave SQL.
+        $orderBy = self::ORDENES[$orden] ?? self::ORDENES['nombre'];
+        $sql .= ' ORDER BY ' . $orderBy;
+
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute($parametros);
+        return $stmt->fetchAll();
     }
 
     /** Resumen por tipo: GROUP BY + funciones de agregado + HAVING. */
