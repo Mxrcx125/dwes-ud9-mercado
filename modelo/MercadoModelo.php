@@ -33,25 +33,79 @@ final class MercadoModelo
             throw new DomainException('La cantidad debe ser al menos 1.');
         }
 
-        // TODO 6 · Programa la compra. Ve añadiendo a $this->traza[] un texto por cada paso
-        //          para que la página muestre qué ha pasado.
-        //
-        //  a) Si $conTransaccion: beginTransaction()
-        //  b) Lee el oro del aventurero y el precio y stock del objeto
-        //     (con " FOR UPDATE" si hay transacción). Si no existen → DomainException.
-        //  c) Comprueba stock y oro suficientes → si no, DomainException con un mensaje claro.
-        //  d) UPDATE aventureros: resta el total de oro.
-        //  e) if ($forzarFallo) throw new RuntimeException('Fallo simulado tras cobrar');
-        //  f) UPDATE objetos: resta el stock.
-        //  g) INSERT en zurron; si ya lo tenía, suma la cantidad:
-        //       INSERT ... VALUES (:a, :o, :c) AS nuevo
-        //       ON DUPLICATE KEY UPDATE cantidad = zurron.cantidad + nuevo.cantidad
-        //  h) INSERT en compras (guarda el precio_unitario del momento).
-        //  i) Si $conTransaccion: commit()
-        //
-        //  Todo dentro de try/catch (Throwable $ex):
-        //     si inTransaction() → rollBack();  y después  throw $ex;
-        throw new Pendiente('Paso 6: completa MercadoModelo::comprar()');
+        try {
+            if ($conTransaccion) {
+                $this->pdo->beginTransaction();
+                $this->traza[] = 'BEGIN TRANSACTION: iniciada transacción.';
+            } else {
+                $this->traza[] = '⚠️ Modo SIN transacción (autocommit activado).';
+            }
+
+            $forUpdate = $conTransaccion ? ' FOR UPDATE' : '';
+
+            $stmtAv = $this->pdo->prepare("SELECT id, nombre, oro FROM aventureros WHERE id = ?{$forUpdate}");
+            $stmtAv->execute([$aventureroId]);
+            $aventurero = $stmtAv->fetch();
+            if (!$aventurero) {
+                throw new DomainException('El aventurero seleccionado no existe.');
+            }
+
+            $stmtObj = $this->pdo->prepare("SELECT id, nombre, precio, stock FROM objetos WHERE id = ?{$forUpdate}");
+            $stmtObj->execute([$objetoId]);
+            $objeto = $stmtObj->fetch();
+            if (!$objeto) {
+                throw new DomainException('El objeto seleccionado no existe.');
+            }
+
+            $total = (int) $objeto['precio'] * $cantidad;
+            $this->traza[] = "Lectura{$forUpdate}: {$aventurero['nombre']} ({$aventurero['oro']} oro) compra {$cantidad}x {$objeto['nombre']} ({$objeto['precio']} c/u = $total, stock {$objeto['stock']}).";
+
+            if ((int) $objeto['stock'] < $cantidad) {
+                throw new DomainException("Stock insuficiente de «{$objeto['nombre']}» (disponible: {$objeto['stock']}).");
+            }
+            if ((int) $aventurero['oro'] < $total) {
+                throw new DomainException("Oro insuficiente: {$aventurero['nombre']} tiene {$aventurero['oro']} y necesita $total.");
+            }
+
+            $stmt = $this->pdo->prepare('UPDATE aventureros SET oro = oro - :total WHERE id = :id');
+            $stmt->execute([':total' => $total, ':id' => $aventureroId]);
+            $this->traza[] = "UPDATE aventureros: cobrados $total de oro a {$aventurero['nombre']}.";
+
+            if ($forzarFallo) {
+                $this->traza[] = '💥 Fallo simulado tras cobrar el oro.';
+                throw new RuntimeException('Fallo simulado tras cobrar');
+            }
+
+            $stmt = $this->pdo->prepare('UPDATE objetos SET stock = stock - :cantidad WHERE id = :id');
+            $stmt->execute([':cantidad' => $cantidad, ':id' => $objetoId]);
+            $this->traza[] = "UPDATE objetos: restadas $cantidad ud(s) de stock de {$objeto['nombre']}.";
+
+            $stmt = $this->pdo->prepare(
+                'INSERT INTO zurron (aventurero_id, objeto_id, cantidad)
+                 VALUES (:a, :o, :c) AS nuevo
+                 ON DUPLICATE KEY UPDATE cantidad = zurron.cantidad + nuevo.cantidad'
+            );
+            $stmt->execute([':a' => $aventureroId, ':o' => $objetoId, ':c' => $cantidad]);
+            $this->traza[] = "INSERT/UPDATE zurron: añadidas $cantidad ud(s) a su zurrón.";
+
+            $stmt = $this->pdo->prepare(
+                'INSERT INTO compras (aventurero_id, objeto_id, cantidad, precio_unitario)
+                 VALUES (:a, :o, :c, :p)'
+            );
+            $stmt->execute([':a' => $aventureroId, ':o' => $objetoId, ':c' => $cantidad, ':p' => (int) $objeto['precio']]);
+            $this->traza[] = "INSERT compras: registrada compra de {$cantidad}x {$objeto['precio']} de oro.";
+
+            if ($conTransaccion) {
+                $this->pdo->commit();
+                $this->traza[] = 'COMMIT: todas las operaciones guardadas de forma atómica.';
+            }
+        } catch (Throwable $ex) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+                $this->traza[] = 'ROLLBACK: transacción deshecha, la base de datos queda intacta.';
+            }
+            throw $ex;
+        }
     }
 
     /** Oro gastado por cada aventurero (LEFT JOIN para incluir a quien no ha comprado). */
